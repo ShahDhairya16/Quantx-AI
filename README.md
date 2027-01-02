@@ -13,7 +13,7 @@ Educational market-research monorepo: React + Vite frontend and Python + FastAPI
 
 ### 1. Create the login table and demo account
 
-In the Supabase Dashboard, open **SQL Editor** and run [`database/supabase/001_auth_users.sql`](database/supabase/001_auth_users.sql). The file creates a private-to-the-backend login table and inserts a demo account. It stores a salted PBKDF2 password hash, not the plaintext password.
+In the Supabase Dashboard, open **SQL Editor** and run [`database/supabase/001_auth_users.sql`](database/supabase/001_auth_users.sql). The file creates a private-to-the-backend login table and inserts a demo account. It stores an MD5 hash of the demo password, not the plaintext password. MD5 is weak and demo-only.
 
 ### 2. Start FastAPI
 
@@ -52,7 +52,7 @@ Open http://127.0.0.1:5173. FastAPI Swagger is at http://127.0.0.1:8001/docs. Us
 
 ## Authentication
 
-`POST /api/v1/auth/login` checks the account in Supabase through the backend's server-only Data API key. Passwords are verified against salted PBKDF2 hashes. `GET /api/v1/auth/me` validates the signed token. Market and strategy routes require that token. There is no user registration or password reset yet.
+`POST /api/v1/auth/login` checks the account in Supabase through the backend's server-only Data API key. The seeded demo password uses MD5 as requested; MD5 is only suitable for this throwaway demo and must be replaced before real accounts are used. `GET /api/v1/auth/me` validates the signed token. Market and strategy routes require that token. There is no user registration or password reset yet.
 
 ## API endpoints
 

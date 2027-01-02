@@ -14,7 +14,7 @@ from pydantic import BaseModel, Field
 router = APIRouter(prefix="/api/v1/auth", tags=["authentication"])
 bearer = HTTPBearer(auto_error=False)
 TOKEN_MAX_AGE_SECONDS = 12 * 60 * 60
-PASSWORD_HASH_SCHEME = "pbkdf2_sha256"
+PASSWORD_HASH_SCHEME = "md5"
 
 
 class LoginRequest(BaseModel):
@@ -57,20 +57,14 @@ async def lookup_user(email: str) -> dict[str, object] | None:
 
 
 def _verify_password(password: str, encoded: object) -> bool:
-    if not isinstance(encoded, str):
-        return False
-    parts = encoded.split("$")
-    if len(parts) != 4 or parts[0] != PASSWORD_HASH_SCHEME:
+    """Verify the requested demo-only MD5 credential format."""
+    if not isinstance(encoded, str) or len(encoded) != 32:
         return False
     try:
-        iterations = int(parts[1])
-        salt = bytes.fromhex(parts[2])
-        expected = bytes.fromhex(parts[3])
-    except (ValueError, TypeError):
+        expected = bytes.fromhex(encoded)
+    except ValueError:
         return False
-    if not 100_000 <= iterations <= 1_500_000 or not salt or len(expected) != 32:
-        return False
-    actual = hashlib.pbkdf2_hmac("sha256", password.encode("utf-8"), salt, iterations, dklen=32)
+    actual = hashlib.md5(password.encode("utf-8")).digest()
     return hmac.compare_digest(actual, expected)
 
 

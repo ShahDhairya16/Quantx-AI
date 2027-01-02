@@ -30,9 +30,9 @@ Swagger: http://127.0.0.1:8001/docs. Authenticate with the demo account seeded b
 
 ## Authentication
 
-`POST /api/v1/auth/login` accepts `{"email":"...","password":"..."}` and reads the account through Supabase's server-only Data API key. The SQL migration stores a salted PBKDF2 password hash. Login returns a signed bearer token that expires in 12 hours. `GET /api/v1/auth/me` validates the token. Market, indicator, and strategy routes require it. There is no registration or password reset yet.
+`POST /api/v1/auth/login` accepts `{"email":"...","password":"..."}` and reads the account through Supabase's server-only Data API key. The SQL migration stores the demo password as an MD5 hash, as requested. MD5 is not safe for real credentials. Login returns a signed bearer token that expires in 12 hours. `GET /api/v1/auth/me` validates the token. Market, indicator, and strategy routes require it. There is no registration or password reset yet.
 
-Never add `SUPABASE_SECRET_KEY`, TejHQ keys, or `.env` to Git or frontend environment variables. The SQL migration contains a hash, not the demo plaintext password.
+Never add `SUPABASE_SECRET_KEY`, TejHQ keys, or `.env` to Git or frontend environment variables. The SQL migration contains an MD5 hash, not the demo plaintext password.
 
 ## Routes
 
