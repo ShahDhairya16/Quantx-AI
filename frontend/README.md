@@ -1,6 +1,6 @@
 # QUANTX AI frontend
 
-React + TypeScript app with a login screen, an India EOD Market Explorer, and an NIFTY RSI/Bollinger strategy scanner/backtest. Other screens remain prototype views with synthetic sample data.
+React + TypeScript app with a login screen, an India EOD Market Explorer, a Strategies section (dashboard, seven strategy pages, charts, settings and report downloads), the AI vs AI Arena, and an NIFTY RSI/Bollinger strategy scanner/backtest. Other screens remain prototype views with synthetic sample data.
 
 ## Run locally (Windows PowerShell)
 

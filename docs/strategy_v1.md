@@ -32,3 +32,5 @@ The current backtest reports net P&L, total return, maximum drawdown, trade coun
 ## AI boundary
 
 RSI, Bollinger Bands, signals, fills, and performance metrics must remain deterministic and reproducible. A later AI feature can explain a signal or summarize a completed backtest from the stored numeric result. It must not create or modify price data, signal direction, fills, or performance metrics.
+
+One exception, added with the Arena: AI models may choose trades for their own paper portfolios in an AI season. They never touch a strategy's signals, and the backend still does every price, fill and score calculation. See [arena.md](arena.md).

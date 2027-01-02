@@ -15,6 +15,26 @@ import httpx
 class MarketDataError(RuntimeError):
     """A market-data request failed or returned an unusable payload."""
 
+    retryable = False
+    retry_after: float | None = None
+
+
+class TransientMarketDataError(MarketDataError):
+    """A failure worth retrying: rate limit, timeout or provider-side 5xx."""
+
+    retryable = True
+
+    def __init__(self, message: str, retry_after: float | None = None) -> None:
+        super().__init__(message)
+        self.retry_after = retry_after
+
+
+def _retry_after(response: httpx.Response) -> float | None:
+    try:
+        return max(0.0, min(120.0, float(response.headers["retry-after"])))
+    except (KeyError, ValueError):
+        return None
+
 
 @dataclass(frozen=True)
 class Bar:
@@ -87,10 +107,10 @@ class MarketDataProvider:
             self._universes[key] = (time.monotonic() + 12 * 60 * 60, members)
         return members
 
-    async def daily_bars(self, symbol: str, start: date, end: date) -> list[Bar]:
+    async def daily_bars(self, symbol: str, start: date, end: date, *, use_cache: bool = True) -> list[Bar]:
         adjusted = self.uses_adjusted_prices
         cache_key = (symbol.upper(), start, end, adjusted)
-        cached = self._prices.get(cache_key)
+        cached = self._prices.get(cache_key) if use_cache else None
         if cached and cached[0] > time.monotonic():
             return cached[1]
 
@@ -109,11 +129,18 @@ class MarketDataProvider:
             if response.status_code == 402:
                 raise MarketDataError("TejHQ says this endpoint is not enabled for the current key plan.")
             if response.status_code == 429:
-                raise MarketDataError("TejHQ rate limit reached. Wait before running another universe scan.")
+                raise TransientMarketDataError(
+                    "TejHQ rate limit reached. Wait before running another universe scan.",
+                    _retry_after(response),
+                )
+            if response.status_code >= 500:
+                raise TransientMarketDataError(f"TejHQ is temporarily unavailable (HTTP {response.status_code}).")
             response.raise_for_status()
             payload: Any = response.json()
         except MarketDataError:
             raise
+        except httpx.TransportError as exc:
+            raise TransientMarketDataError(f"TejHQ could not be reached for {symbol}: {exc}") from exc
         except (httpx.HTTPError, ValueError) as exc:
             raise MarketDataError(f"TejHQ request failed for {symbol}: {exc}") from exc
 
@@ -141,6 +168,8 @@ class MarketDataProvider:
             except (KeyError, TypeError, ValueError):
                 continue
         bars.sort(key=lambda bar: bar.date)
+        if not use_cache:
+            return bars
         async with self._lock:
             self._prices[cache_key] = (time.monotonic() + 6 * 60 * 60, bars)
         return bars
@@ -150,6 +179,8 @@ class MarketDataProvider:
         try:
             async with httpx.AsyncClient(timeout=30, follow_redirects=True) as client:
                 response = await client.get(url, params={"date": trading_date.isoformat()})
+            if response.status_code == 429:
+                raise TransientMarketDataError("TejHQ rate limit reached.", _retry_after(response))
             response.raise_for_status()
             payload: Any = response.json()
         except (httpx.HTTPError, ValueError) as exc:
@@ -157,4 +188,4 @@ class MarketDataProvider:
         rows = payload.get("data", []) if isinstance(payload, dict) else payload
         if not isinstance(rows, list):
             raise MarketDataError("TejHQ returned an unexpected snapshot response.")
-        return [row for row in rows if isinstance(row, dict)]
+        return [row for row in rows if isinstance(row, dict)]

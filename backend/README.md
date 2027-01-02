@@ -20,9 +20,10 @@ Run `database/legacy-mysql-schema.sql` and then `database/mysql/002_demo_login.s
 python -c "import secrets; print(secrets.token_urlsafe(48))"
 ~~~
 
-Start the API:
+Create the strategy tables (once, and after each update), then start the API:
 
 ~~~powershell
+python -m app.migrate
 python -m uvicorn app.main:app --reload --host 127.0.0.1 --port 8001
 ~~~
 
@@ -30,7 +31,7 @@ Swagger: http://127.0.0.1:8001/docs. Sign in with `demo@quantx.local` and `Test@
 
 ## Authentication
 
-`POST /api/v1/auth/login` queries MySQL table `quantx_ai.app_users`. The demo password is stored as MD5 per project request; MD5 is weak and must not be used for real accounts. Login returns a signed bearer token that expires in 12 hours. `GET /api/v1/auth/me` validates the token. Market, indicator, and strategy routes require it.
+`POST /api/v1/auth/login` queries MySQL table `quantx_ai.app_users`. Passwords use scrypt; an old MD5 hash is upgraded at its next successful login. The demo account is blocked when `QUANTX_ENV=production`; create real ones with `python -m app.users you@example.com`. Login returns a signed bearer token that expires in 12 hours. `GET /api/v1/auth/me` validates the token. Market, indicator, and strategy routes require it.
 
 ## Routes
 
@@ -45,5 +46,17 @@ Swagger: http://127.0.0.1:8001/docs. Sign in with `demo@quantx.local` and `Test@
 - `GET /api/v1/strategy/universes`
 - `POST /api/v1/strategy/rsi-bollinger/scan`
 - `POST /api/v1/strategy/rsi-bollinger/backtest`
+- `/api/v1/strategies/...` and `/internal/v1/strategies/...`: see [`docs/strategies.md`](../docs/strategies.md)
+- `/api/v1/arena/...`: see [`docs/arena.md`](../docs/arena.md)
+
+## Tests
+
+~~~powershell
+python -m pip install -r requirements-dev.txt
+python -m pytest                                   # calculations only
+$env:QUANTX_TEST_MYSQL = "1"; python -m pytest     # plus API tests on MySQL
+~~~
+
+The API tests create and drop their own `quantx_ai_pytest` database. They do not touch `quantx_ai` or call TejHQ.
 
 Daily prices are EOD, not live. Current index membership is used, which can introduce survivorship bias in historical evaluation. TejHQ data rights and quotas apply.

@@ -1,9 +1,12 @@
 import { useEffect, useState } from "react";
-import type { FormEvent, ReactNode } from "react";
+import type { FormEvent } from "react";
+import { Arena } from "./arena/Arena";
+import { API_BASE_URL, getJson, postJson, requestJson } from "./api";
+import { Strategies } from "./strategies/Strategies";
+import { PageHeading, StatCard } from "./ui";
 
-type Screen = "Overview" | "Market Explorer" | "Strategy Lab" | "Paper Terminal" | "AI vs AI Arena";
+type Screen = "Overview" | "Market Explorer" | "Strategies" | "Strategy Lab" | "Paper Terminal" | "AI vs AI Arena";
 type HealthState = "checking" | "online" | "offline";
-const API_BASE_URL = import.meta.env.VITE_API_BASE_URL?.replace(/\/$/, "") ?? "";
 
 type UniverseId = "NIFTY50" | "NIFTY200";
 type StrategySignal = {
@@ -28,38 +31,6 @@ type BacktestResponse = {
     quantity: number; net_pnl: number; return_pct: number; exit_reason: string;
   }>;
 };
-
-async function requestJson<T>(path: string, init?: RequestInit): Promise<T> {
-  const token = localStorage.getItem("quantx_access_token");
-  const response = await fetch(API_BASE_URL + path, {
-    ...init,
-    headers: {
-      ...(init?.headers ?? {}),
-      ...(token ? { Authorization: "Bearer " + token } : {}),
-      ...(init?.body ? { "Content-Type": "application/json" } : {}),
-    },
-  });
-  const payload = await response.json().catch(() => ({}));
-  if (response.status === 401) {
-    localStorage.removeItem("quantx_access_token");
-    window.dispatchEvent(new Event("quantx-auth-expired"));
-  }
-  if (!response.ok) {
-    const detail = typeof payload === "object" && payload !== null && "detail" in payload
-      ? String((payload as { detail: unknown }).detail)
-      : "Request failed (" + response.status + ")";
-    throw new Error(detail);
-  }
-  return payload as T;
-}
-
-function postJson<T>(path: string, body: unknown): Promise<T> {
-  return requestJson<T>(path, { method: "POST", body: JSON.stringify(body) });
-}
-
-function getJson<T>(path: string): Promise<T> {
-  return requestJson<T>(path);
-}
 
 type StockMember = { symbol: string; company: string };
 type StockPrice = {
@@ -89,10 +60,20 @@ function formatINR(value: number): string {
 const navigation: { label: Screen; short: string }[] = [
   { label: "Overview", short: "01" },
   { label: "Market Explorer", short: "02" },
-  { label: "Strategy Lab", short: "03" },
-  { label: "Paper Terminal", short: "04" },
-  { label: "AI vs AI Arena", short: "05" },
+  { label: "Strategies", short: "03" },
+  { label: "Strategy Lab", short: "04" },
+  { label: "Paper Terminal", short: "05" },
+  { label: "AI vs AI Arena", short: "06" },
 ];
+
+// These screens use stored NSE prices; the others are still prototypes with sample data.
+const REAL_DATA_SCREENS: Screen[] = ["Strategies", "AI vs AI Arena"];
+
+function screenFromHash(): Screen | null {
+  if (window.location.hash.startsWith("#/strategies")) return "Strategies";
+  if (window.location.hash.startsWith("#/arena")) return "AI vs AI Arena";
+  return null;
+}
 
 function LoginScreen({ onAuthenticated }: { onAuthenticated: (token: string) => void }) {
   const [email, setEmail] = useState("");
@@ -136,7 +117,7 @@ function LoginScreen({ onAuthenticated }: { onAuthenticated: (token: string) => 
 }
 function App() {
   const [accessToken, setAccessToken] = useState(() => localStorage.getItem("quantx_access_token") ?? "");
-  const [screen, setScreen] = useState<Screen>("Overview");
+  const [screen, setScreen] = useState<Screen>(() => screenFromHash() ?? "Overview");
   const [health, setHealth] = useState<HealthState>("checking");
   const [pythonHealth, setPythonHealth] = useState<HealthState>("checking");
   const [market, setMarket] = useState<"INDIA" | "US">("INDIA");
@@ -146,6 +127,23 @@ function App() {
     window.addEventListener("quantx-auth-expired", expireSession);
     return () => window.removeEventListener("quantx-auth-expired", expireSession);
   }, []);
+
+  useEffect(() => {
+    // Strategy and Arena pages have their own addresses, so links and the back button work.
+    const followHash = () => {
+      const linked = screenFromHash();
+      setScreen((current) => linked ?? (REAL_DATA_SCREENS.includes(current) ? "Overview" : current));
+    };
+    window.addEventListener("hashchange", followHash);
+    return () => window.removeEventListener("hashchange", followHash);
+  }, []);
+
+  function openScreen(next: Screen) {
+    if (next === "Strategies") window.location.hash = "#/strategies";
+    else if (next === "AI vs AI Arena") window.location.hash = "#/arena";
+    else if (screenFromHash()) window.history.pushState(null, "", window.location.pathname);
+    setScreen(next);
+  }
 
   useEffect(() => {
     let active = true;
@@ -183,9 +181,8 @@ function App() {
         <div className="workspace-label">WORKSPACE</div>
         <nav aria-label="Main navigation">
           {navigation.map((item) => (
-            <button key={item.label} className={`nav-item ${screen === item.label ? "active" : ""}`} onClick={() => setScreen(item.label)}>
+            <button key={item.label} className={`nav-item ${screen === item.label ? "active" : ""}`} onClick={() => openScreen(item.label)}>
               <span className="nav-index">{item.short}</span><span>{item.label}</span>
-              {item.label === "AI vs AI Arena" && <span className="nav-live">LIVE</span>}
             </button>
           ))}
         </nav>
@@ -201,23 +198,20 @@ function App() {
       <main className="main-area">
         <header className="topbar">
           <div className="crumb">QUANTX AI <span>/</span> <strong>{screen}</strong></div>
-          <div className="topbar-right"><span className={`service-chip ${pythonHealth}`}><i className={`status-dot ${pythonHealth === "online" ? "green" : pythonHealth === "checking" ? "amber" : "red"}`} /> FASTAPI {pythonHealth === "online" ? "CONNECTED" : pythonHealth === "checking" ? "CHECKING" : "OFFLINE"}</span><span className="replay-pill"><span className="pulse-dot" /> SYNTHETIC DEMO DATA</span><button className="icon-button" aria-label="Notifications">♧<i /></button></div>
+          <div className="topbar-right"><span className={`service-chip ${pythonHealth}`}><i className={`status-dot ${pythonHealth === "online" ? "green" : pythonHealth === "checking" ? "amber" : "red"}`} /> FASTAPI {pythonHealth === "online" ? "CONNECTED" : pythonHealth === "checking" ? "CHECKING" : "OFFLINE"}</span><span className="replay-pill"><span className="pulse-dot" /> {REAL_DATA_SCREENS.includes(screen) ? "NSE END-OF-DAY DATA" : "SYNTHETIC DEMO DATA"}</span><button className="icon-button" aria-label="Notifications">♧<i /></button></div>
         </header>
         <div className="content">
-          {screen === "Overview" && <Overview onExplore={() => setScreen("Market Explorer")} onArena={() => setScreen("AI vs AI Arena")} />}
+          {screen === "Overview" && <Overview onExplore={() => setScreen("Market Explorer")} onArena={() => openScreen("AI vs AI Arena")} />}
           {screen === "Market Explorer" && <MarketExplorer market={market} setMarket={setMarket} />}
+          {screen === "Strategies" && <Strategies />}
           {screen === "Strategy Lab" && <StrategyLab />}
           {screen === "Paper Terminal" && <PaperTerminal />}
           {screen === "AI vs AI Arena" && <Arena />}
-          <footer className="page-footer"><span>QUANTX AI <span className="footer-sep">/</span> EDUCATION & RESEARCH SIMULATOR</span><span>NO REAL ORDERS · DEMO DATA ONLY</span></footer>
+          <footer className="page-footer"><span>QUANTX AI <span className="footer-sep">/</span> EDUCATION & RESEARCH SIMULATOR</span><span>{REAL_DATA_SCREENS.includes(screen) ? "NO REAL ORDERS · RESEARCH ONLY" : "NO REAL ORDERS · DEMO DATA ONLY"}</span></footer>
         </div>
       </main>
     </div>
   );
-}
-
-function PageHeading({ eyebrow, title, subtitle, action }: { eyebrow: string; title: string; subtitle: string; action?: ReactNode }) {
-  return <div className="page-heading"><div><div className="eyebrow">{eyebrow}</div><h1>{title}</h1><p>{subtitle}</p></div>{action}</div>;
 }
 
 function Overview({ onExplore, onArena }: { onExplore: () => void; onArena: () => void }) {
@@ -261,10 +255,6 @@ function Overview({ onExplore, onArena }: { onExplore: () => void; onArena: () =
       </section>
     </div>
   </>;
-}
-
-function StatCard({ label, value, delta, positive, detail, icon }: { label: string; value: string; delta: string; positive: boolean; detail: string; icon: string }) {
-  return <div className="stat-card"><div className="stat-top"><span>{label}</span><span className="stat-icon">{icon}</span></div><div className="stat-value">{value}</div><div className={`stat-delta ${positive ? "positive" : ""}`}>{delta}</div><div className="stat-detail">{detail}</div></div>;
 }
 
 function Sparkline() {
@@ -491,16 +481,6 @@ function PaperTerminal() {
     <div className="paper-grid"><section className="panel order-panel"><div className="panel-heading"><div><div className="section-label">NEW PAPER ORDER</div><h2>Order ticket</h2></div><span className="data-label">PREVIEW</span></div><div className="form-grid"><label>Paper account<select><option>India Demo · INR</option><option>US Demo · USD</option></select></label><label>Instrument<select><option>RELIANCE · NSE</option><option>NVDA · NASDAQ</option></select></label><label>Order side<div className="side-choice"><button className="side-buy">BUY</button><button>SELL</button></div></label><label>Order type<select><option>Market</option><option>Limit (preview)</option></select></label><label>Quantity<input defaultValue="10" inputMode="decimal" /></label><label>Limit price<input placeholder="Optional" /></label></div><div className="order-summary"><span>ESTIMATED VALUE</span><b>₹14,628.00</b><small>Indicative demo only · fees not calculated</small></div><button className="button-primary full-button" onClick={() => setMessage("Demo only: order was not submitted.")}>Review paper order <span>→</span></button>{message && <div className="inline-message">{message}</div>}</section>
       <section className="panel account-panel"><div className="panel-heading"><div><div className="section-label">ACCOUNT SNAPSHOT</div><h2>India Demo</h2></div><span className="currency-chip">INR</span></div><div className="balance-number">₹10,24,860<small>DEMO ACCOUNT EQUITY</small></div><div className="account-stats"><div><span>Available cash</span><b>₹7,83,420</b></div><div><span>Invested value</span><b>₹2,41,440</b></div><div><span>Open positions</span><b>02</b></div><div><span>Unrealised P&amp;L</span><b className="up">+₹24,860</b></div></div><div className="account-foot"><span className="status-dot green" /> Separate paper ledger · INR</div></section></div>
     <section className="panel order-history"><div className="panel-heading"><div><div className="section-label">ORDER LIFECYCLE</div><h2>Recent paper activity</h2></div><span className="small-muted">Sample records</span></div><div className="table-wrap"><table><thead><tr><th>ORDER</th><th>INSTRUMENT</th><th>SIDE</th><th>QTY</th><th>STATUS</th><th>SIMULATED FILL</th></tr></thead><tbody><tr><td>#P-0042</td><td><b>RELIANCE</b><small>NSE · INR</small></td><td><span className="signal buy">BUY</span></td><td>10</td><td><span className="order-status">FILLED</span></td><td>₹1,438.20</td></tr><tr><td>#P-0041</td><td><b>TCS</b><small>NSE · INR</small></td><td><span className="signal sell">SELL</span></td><td>4</td><td><span className="order-status">FILLED</span></td><td>₹3,912.00</td></tr><tr><td>#P-0040</td><td><b>INFY</b><small>NSE · INR</small></td><td><span className="signal buy">BUY</span></td><td>12</td><td><span className="order-status pending">VALIDATING</span></td><td>—</td></tr></tbody></table></div></section>
-  </>;
-}
-
-function Arena() {
-  return <>
-    <PageHeading eyebrow="FAIR STRATEGY COMPARISON" title="AI vs AI Arena" subtitle="Compare baseline strategies using the same synthetic replay window and assumptions." action={<button className="button-primary" disabled title="Arena engine is not connected yet">＋ New arena run</button>} />
-    <div className="arena-setup"><div><span className="section-label">CURRENT DEMO SCENARIO</span><b>INDIA · RELIANCE · 15 MIN · JAN 06–12</b></div><div><span className="section-label">STARTING CAPITAL</span><b>₹10,00,000</b></div><div><span className="section-label">COSTS &amp; SLIPPAGE</span><b>Same assumptions for all</b></div><span className="data-label">SYNTHETIC REPLAY</span></div>
-    <div className="arena-grid"><section className="panel arena-chart-panel"><div className="panel-heading"><div><div className="section-label">PERFORMANCE COMPARISON</div><h2>Strategy equity curves</h2></div><div className="arena-legend"><span><i className="legend-line teal" />Momentum</span><span><i className="legend-line purple" />Mean reversion</span><span><i className="legend-line orange" />Breakout</span></div></div><div className="arena-chart"><div className="chart-grid"><span>10.3L</span><span>10.2L</span><span>10.1L</span><span>10.0L</span></div><svg viewBox="0 0 800 220" preserveAspectRatio="none" aria-label="Synthetic demo arena strategy equity curves"><path d="M0 180 C60 170 85 150 130 165 S190 135 235 142 S295 105 340 125 S400 95 450 105 S520 88 565 92 S630 48 680 70 S740 40 800 35" fill="none" stroke="#4de0c1" strokeWidth="3"/><path d="M0 180 C55 160 100 173 145 152 S210 170 255 140 S315 155 360 130 S420 152 470 117 S530 128 575 110 S630 138 680 102 S740 115 800 88" fill="none" stroke="#a58af4" strokeWidth="2.5"/><path d="M0 180 C60 185 95 145 140 160 S200 130 250 150 S300 100 350 135 S410 82 460 115 S520 90 565 118 S630 63 670 89 S735 45 800 58" fill="none" stroke="#f5a866" strokeWidth="2.5"/></svg></div><div className="chart-axis"><span>JAN 06</span><span>JAN 07</span><span>JAN 08</span><span>JAN 09</span><span>JAN 10</span><span>JAN 12</span></div></section>
-      <section className="panel arena-winner"><div className="section-label">DEMO LEADER</div><div className="trophy">✦</div><h2>Momentum</h2><p>Highest sample score under this demo scenario.</p><div className="winner-score"><span>RISK-AWARE SCORE</span><b>0.78</b></div><span className="score-caption">Illustrative only · computed service not connected</span></section></div>
-    <section className="panel arena-table"><div className="panel-heading"><div><div className="section-label">LEADERBOARD</div><h2>Same market replay · ranked by risk-aware score</h2></div><span className="small-muted">Illustrative demo values</span></div><div className="table-wrap"><table><thead><tr><th>RANK</th><th>STRATEGY</th><th>TOTAL RETURN</th><th>MAX DRAWDOWN</th><th>WIN RATE</th><th>TRADES</th><th>SCORE</th></tr></thead><tbody><tr><td><span className="rank rank-one">01</span></td><td><b>Momentum</b></td><td className="up">+4.82%</td><td>−1.82%</td><td>61.5%</td><td>13</td><td><b>0.78</b></td></tr><tr><td><span className="rank">02</span></td><td><b>Mean Reversion</b></td><td className="up">+3.26%</td><td>−2.10%</td><td>57.1%</td><td>14</td><td><b>0.69</b></td></tr><tr><td><span className="rank">03</span></td><td><b>Breakout</b></td><td className="down">−0.64%</td><td>−3.48%</td><td>42.9%</td><td>7</td><td><b>0.31</b></td></tr></tbody></table></div><div className="assumption-line">Arena runs are only comparable when instrument, dates, capital, fees, slippage and fill rules match.</div></section>
   </>;
 }
 
