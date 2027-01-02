@@ -49,3 +49,9 @@ Never add `SUPABASE_SECRET_KEY`, TejHQ keys, or `.env` to Git or frontend enviro
 - `POST /api/v1/strategy/rsi-bollinger/backtest`
 
 Daily prices are EOD, not live. Current index membership is used, which can introduce survivorship bias in historical evaluation. TejHQ data rights and quotas apply.
+
+## XAMPP MySQL setup
+
+Run `database/legacy-mysql-schema.sql` first, then `database/mysql/002_demo_login.sql`. The second file inserts `demo@quantx.local` with the requested `Test@1234` password stored as an MD5 hash. MD5 is demo-only and unsuitable for real credentials.
+
+This SQL prepares the MySQL database. The current FastAPI login code still reads Supabase PostgreSQL, so the MySQL account is not yet used by the login endpoint.

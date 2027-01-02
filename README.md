@@ -78,3 +78,12 @@ Defaults: RSI 14/30/50, Bollinger 20/2, 5% stop, estimated costs 15 bps per side
 ## Database
 
 The MySQL schema under `database/legacy-mysql-schema.sql` is retained as a reference. The current login migration is PostgreSQL for Supabase.
+
+## XAMPP MySQL scripts
+
+For the database and demo account in XAMPP, run these scripts in order:
+
+1. `database/legacy-mysql-schema.sql` — creates the `quantx_ai` database and tables.
+2. `database/mysql/002_demo_login.sql` — seeds `demo@quantx.local` with password `Test@1234` stored as an MD5 hash.
+
+The MD5 seed is for the college demo only. The current FastAPI login implementation still reads the Supabase PostgreSQL `auth_users` table; these MySQL scripts prepare the MySQL database but do not connect the current API to MySQL.
