@@ -5,7 +5,7 @@ import hmac
 import os
 from typing import Annotated
 
-import httpx
+import pymysql
 from fastapi import APIRouter, Depends, HTTPException, status
 from fastapi.security import HTTPAuthorizationCredentials, HTTPBearer
 from itsdangerous import BadSignature, SignatureExpired, URLSafeTimedSerializer
@@ -14,7 +14,6 @@ from pydantic import BaseModel, Field
 router = APIRouter(prefix="/api/v1/auth", tags=["authentication"])
 bearer = HTTPBearer(auto_error=False)
 TOKEN_MAX_AGE_SECONDS = 12 * 60 * 60
-PASSWORD_HASH_SCHEME = "md5"
 
 
 class LoginRequest(BaseModel):
@@ -25,35 +24,38 @@ class LoginRequest(BaseModel):
 def _auth_secret() -> str:
     secret = os.getenv("QUANTX_AUTH_SECRET", "")
     if len(secret) < 32:
-        raise HTTPException(status_code=status.HTTP_503_SERVICE_UNAVAILABLE, detail="Authentication is not configured. Set a 32+ character QUANTX_AUTH_SECRET in backend/.env.")
+        raise HTTPException(status_code=status.HTTP_503_SERVICE_UNAVAILABLE, detail="Authentication token signing is not configured. Set QUANTX_AUTH_SECRET in backend/.env.")
     return secret
 
 
-def _supabase_config() -> tuple[str, str]:
-    url = os.getenv("SUPABASE_URL", "").strip().rstrip("/")
-    key = os.getenv("SUPABASE_SECRET_KEY", "").strip()
-    if not url or not key:
-        raise HTTPException(status_code=status.HTTP_503_SERVICE_UNAVAILABLE, detail="Authentication database is not configured. Set SUPABASE_URL and SUPABASE_SECRET_KEY in backend/.env.")
-    return url, key
-
-
-def _serializer(secret: str) -> URLSafeTimedSerializer:
-    return URLSafeTimedSerializer(secret, salt="quantx-session-v1")
-
-
-async def lookup_user(email: str) -> dict[str, object] | None:
-    """Read a login row through Supabase's server-only Data API key."""
-    url, key = _supabase_config()
+def lookup_user(email: str) -> dict[str, object] | None:
+    """Load a user from the XAMPP MySQL app_users table."""
     try:
-        async with httpx.AsyncClient(timeout=10.0) as client:
-            response = await client.get(f"{url}/rest/v1/auth_users", params={"select": "email,password_hash,is_active", "email": f"eq.{email}", "limit": "1"}, headers={"apikey": key})
-            response.raise_for_status()
-            rows = response.json()
-    except (httpx.HTTPError, ValueError) as exc:
-        raise HTTPException(status_code=status.HTTP_503_SERVICE_UNAVAILABLE, detail="Authentication database is unavailable. Check Supabase settings and the auth_users migration.") from exc
-    if not isinstance(rows, list):
-        raise HTTPException(status_code=status.HTTP_503_SERVICE_UNAVAILABLE, detail="Unexpected authentication database response.")
-    return rows[0] if rows else None
+        port = int(os.getenv("MYSQL_PORT", "3306"))
+        connection = pymysql.connect(
+            host=os.getenv("MYSQL_HOST", "127.0.0.1"),
+            port=port,
+            user=os.getenv("MYSQL_USER", "root"),
+            password=os.getenv("MYSQL_PASSWORD", ""),
+            database=os.getenv("MYSQL_DATABASE", "quantx_ai"),
+            connect_timeout=5,
+            cursorclass=pymysql.cursors.DictCursor,
+            autocommit=True,
+        )
+        try:
+            with connection.cursor() as cursor:
+                cursor.execute(
+                    "SELECT email, password_hash, is_active FROM app_users WHERE email = %s LIMIT 1",
+                    (email,),
+                )
+                return cursor.fetchone()
+        finally:
+            connection.close()
+    except (pymysql.MySQLError, ValueError) as exc:
+        raise HTTPException(
+            status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
+            detail="MySQL authentication database is unavailable. Check XAMPP, database setup, and MYSQL_* settings in backend/.env.",
+        ) from exc
 
 
 def _verify_password(password: str, encoded: object) -> bool:
@@ -68,7 +70,13 @@ def _verify_password(password: str, encoded: object) -> bool:
     return hmac.compare_digest(actual, expected)
 
 
-def get_current_user(credentials: Annotated[HTTPAuthorizationCredentials | None, Depends(bearer)]) -> dict[str, str]:
+def _serializer(secret: str) -> URLSafeTimedSerializer:
+    return URLSafeTimedSerializer(secret, salt="quantx-session-v1")
+
+
+def get_current_user(
+    credentials: Annotated[HTTPAuthorizationCredentials | None, Depends(bearer)],
+) -> dict[str, str]:
     if credentials is None or credentials.scheme.lower() != "bearer":
         raise HTTPException(status_code=401, detail="Bearer access token required.")
     try:
@@ -82,13 +90,24 @@ def get_current_user(credentials: Annotated[HTTPAuthorizationCredentials | None,
 
 
 @router.post("/login")
-async def login(request: LoginRequest) -> dict[str, object]:
+def login(request: LoginRequest) -> dict[str, object]:
     email = request.email.strip().casefold()
-    user = await lookup_user(email)
-    if user is None or not isinstance(user.get("email"), str) or user["email"].casefold() != email or user.get("is_active") is not True or not _verify_password(request.password, user.get("password_hash")):
+    user = lookup_user(email)
+    if (
+        user is None
+        or not isinstance(user.get("email"), str)
+        or user["email"].casefold() != email
+        or not bool(user.get("is_active"))
+        or not _verify_password(request.password, user.get("password_hash"))
+    ):
         raise HTTPException(status_code=401, detail="Email or password is incorrect.")
     token = _serializer(_auth_secret()).dumps({"sub": email})
-    return {"access_token": token, "token_type": "bearer", "expires_in": TOKEN_MAX_AGE_SECONDS, "user": {"email": email}}
+    return {
+        "access_token": token,
+        "token_type": "bearer",
+        "expires_in": TOKEN_MAX_AGE_SECONDS,
+        "user": {"email": email},
+    }
 
 
 @router.get("/me")

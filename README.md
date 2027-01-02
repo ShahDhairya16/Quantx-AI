@@ -1,19 +1,24 @@
 # QUANTX AI
 
-Educational market-research monorepo: React + Vite frontend and Python + FastAPI backend. It includes a Supabase-backed demo login, India EOD price endpoints, and a deterministic RSI/Bollinger strategy for current NIFTY 50 and NIFTY 200 constituents.
+Educational market-research monorepo: React + Vite frontend and Python + FastAPI backend. It includes a MySQL-backed demo login, India EOD price endpoints, and a deterministic RSI/Bollinger strategy for current NIFTY 50 and NIFTY 200 constituents.
 
 ## Requirements
 
 - Windows PowerShell
 - Python 3.11+
 - Node.js 20.19+ or 22.12+
-- Supabase project (PostgreSQL Data API enabled)
+- XAMPP MySQL/MariaDB
 
 ## First-time setup
 
-### 1. Create the login table and demo account
+### 1. Create the database and demo account
 
-In the Supabase Dashboard, open **SQL Editor** and run [`database/supabase/001_auth_users.sql`](database/supabase/001_auth_users.sql). The file creates a private-to-the-backend login table and inserts a demo account. It stores an MD5 hash of the demo password, not the plaintext password. MD5 is weak and demo-only.
+Run these SQL files in order in phpMyAdmin or MySQL:
+
+1. [`database/legacy-mysql-schema.sql`](database/legacy-mysql-schema.sql) creates `quantx_ai` and its tables.
+2. [`database/mysql/002_demo_login.sql`](database/mysql/002_demo_login.sql) seeds `demo@quantx.local` with password `Test@1234` stored as an MD5 hash.
+
+The MD5 credential is for this demo only and is not suitable for real accounts.
 
 ### 2. Start FastAPI
 
@@ -27,13 +32,13 @@ Copy-Item .env.example .env
 notepad .env
 ~~~
 
-Set `SUPABASE_URL`, `SUPABASE_SECRET_KEY`, and `QUANTX_AUTH_SECRET` in `backend/.env`. Keep the Supabase secret key on the backend only. Generate a session secret with:
+The defaults in `.env.example` match a standard local XAMPP install. Set `MYSQL_PASSWORD` if your MySQL root account has a password. Set `QUANTX_AUTH_SECRET` to a random value generated with:
 
 ~~~powershell
 python -c "import secrets; print(secrets.token_urlsafe(48))"
 ~~~
 
-Add your TejHQ key to `TEJHQ_API_KEY` if available, then start the API:
+Add your TejHQ key to `TEJHQ_API_KEY` if you have one. Start the API:
 
 ~~~powershell
 python -m uvicorn app.main:app --reload --host 127.0.0.1 --port 8001
@@ -48,11 +53,11 @@ Copy-Item .env.example .env
 npm run dev
 ~~~
 
-Open http://127.0.0.1:5173. FastAPI Swagger is at http://127.0.0.1:8001/docs. Use the demo credentials provided with this project. Login returns a signed bearer token that expires after 12 hours. `.env` files are ignored by Git.
+Open http://127.0.0.1:5173. FastAPI Swagger is at http://127.0.0.1:8001/docs. Sign in with `demo@quantx.local` and `Test@1234`.
 
 ## Authentication
 
-`POST /api/v1/auth/login` checks the account in Supabase through the backend's server-only Data API key. The seeded demo password uses MD5 as requested; MD5 is only suitable for this throwaway demo and must be replaced before real accounts are used. `GET /api/v1/auth/me` validates the signed token. Market and strategy routes require that token. There is no user registration or password reset yet.
+`POST /api/v1/auth/login` checks `quantx_ai.app_users` in MySQL. Passwords are stored as MD5 only for this throwaway demo. Login returns a signed bearer token that expires after 12 hours. `GET /api/v1/auth/me` validates the token. Market, indicator, and strategy routes require that token.
 
 ## API endpoints
 
@@ -75,15 +80,6 @@ The long-only strategy arms when RSI is oversold and the close is at/below the l
 
 Defaults: RSI 14/30/50, Bollinger 20/2, 5% stop, estimated costs 15 bps per side, and estimated slippage 5 bps per side. Current index members are used for scans and symbol eligibility, so historical tests can have survivorship bias. The one-stock backtest is not a multi-stock portfolio simulation. No real orders are placed.
 
-## Database
+## Database files
 
-The MySQL schema under `database/legacy-mysql-schema.sql` is retained as a reference. The current login migration is PostgreSQL for Supabase.
-
-## XAMPP MySQL scripts
-
-For the database and demo account in XAMPP, run these scripts in order:
-
-1. `database/legacy-mysql-schema.sql` — creates the `quantx_ai` database and tables.
-2. `database/mysql/002_demo_login.sql` — seeds `demo@quantx.local` with password `Test@1234` stored as an MD5 hash.
-
-The MD5 seed is for the college demo only. The current FastAPI login implementation still reads the Supabase PostgreSQL `auth_users` table; these MySQL scripts prepare the MySQL database but do not connect the current API to MySQL.
+`database/legacy-mysql-schema.sql` and `database/mysql/002_demo_login.sql` are the active XAMPP setup. `database/supabase/001_auth_users.sql` is an older Supabase-only migration and is not used by the current backend.
