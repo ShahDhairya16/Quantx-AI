@@ -5,6 +5,8 @@ from dotenv import load_dotenv
 from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
 
+from app.strategy.routes import router as strategy_router
+
 load_dotenv()
 
 allowed_origins = [
@@ -18,13 +20,12 @@ allowed_origins = [
 
 app = FastAPI(
     title="QUANTX AI API",
-    version="0.1.0",
+    version="0.2.0",
     description=(
-        "Python API starter for the QUANTX AI educational trading research demo. "
-        "Market screens currently use illustrative sample data."
+        "Education and research backend with a deterministic RSI/Bollinger daily strategy "
+        "for current NIFTY 50 and NIFTY 200 constituents."
     ),
 )
-
 app.add_middleware(
     CORSMiddleware,
     allow_origins=allowed_origins,
@@ -32,6 +33,7 @@ app.add_middleware(
     allow_methods=["*"],
     allow_headers=["*"],
 )
+app.include_router(strategy_router)
 
 
 @app.get("/", tags=["info"])
@@ -41,7 +43,6 @@ def root() -> dict[str, str]:
 
 @app.get("/api/v1/health", tags=["health"])
 def health() -> dict[str, str]:
-    """Report API availability; database is not wired up in this starter yet."""
     return {
         "service": "quantx-ai-api",
         "status": "UP",
@@ -52,9 +53,4 @@ def health() -> dict[str, str]:
 
 @app.get("/api/v1/engine/health", tags=["health"])
 def engine_health() -> dict[str, str]:
-    """Separate UI status route for the Python analysis service."""
-    return {
-        "service": "quantx-ai-engine",
-        "status": "UP",
-        "timestamp": datetime.now(timezone.utc).isoformat(),
-    }
+    return {"service": "quantx-ai-engine", "status": "UP"}

@@ -5,6 +5,60 @@ type Screen = "Overview" | "Market Explorer" | "Strategy Lab" | "Paper Terminal"
 type HealthState = "checking" | "online" | "offline";
 const API_BASE_URL = import.meta.env.VITE_API_BASE_URL?.replace(/\/$/, "") ?? "";
 
+type UniverseId = "NIFTY50" | "NIFTY200";
+type StrategySignal = {
+  symbol: string; company: string; date: string; close: number; rsi: number | null;
+  bb_lower: number | null; bb_middle: number | null; bb_upper: number | null;
+  signal: "BUY" | "EXIT IF HELD" | "WAIT"; reason: string; adjusted_prices: boolean;
+};
+type ScanResponse = {
+  universe: UniverseId; price_source: string; total_constituents: number; scanned: number;
+  failed: number; survivorship_warning: string; results: StrategySignal[];
+};
+type BacktestResponse = {
+  universe: UniverseId; symbol: string; company: string; price_source: string;
+  survivorship_warning: string;
+  summary: {
+    initial_capital: number; final_equity: number; net_pnl: number;
+    total_return_pct: number; max_drawdown_pct: number; trade_count: number;
+    win_rate_pct: number; profit_factor: number | null;
+  };
+  trades: Array<{
+    entry_date: string; exit_date: string; entry_price: number; exit_price: number;
+    quantity: number; net_pnl: number; return_pct: number; exit_reason: string;
+  }>;
+};
+
+async function postJson<T>(path: string, body: unknown): Promise<T> {
+  const response = await fetch(API_BASE_URL + path, {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify(body),
+  });
+  const payload = await response.json().catch(() => ({}));
+  if (!response.ok) {
+    const detail = typeof payload === "object" && payload !== null && "detail" in payload
+      ? String((payload as { detail: unknown }).detail)
+      : "Request failed (" + response.status + ")";
+    throw new Error(detail);
+  }
+  return payload as T;
+}
+
+function dateDaysAgo(days: number): string {
+  const value = new Date();
+  value.setDate(value.getDate() - days);
+  return value.toISOString().slice(0, 10);
+}
+
+function formatINR(value: number): string {
+  return new Intl.NumberFormat("en-IN", {
+    style: "currency",
+    currency: "INR",
+    maximumFractionDigits: 2,
+  }).format(value);
+}
+
 const navigation: { label: Screen; short: string }[] = [
   { label: "Overview", short: "01" },
   { label: "Market Explorer", short: "02" },
@@ -172,20 +226,122 @@ function MarketExplorer({ market, setMarket }: { market: "INDIA" | "US"; setMark
 }
 
 function StrategyLab() {
-  const strategies = [
-    { n: "01", name: "Momentum", key: "MOMENTUM", desc: "Looks for persistent price movement supported by trend and volume confirmation.", indicators: ["EMA crossover", "RSI confirmation", "Volume"], color: "teal" },
-    { n: "02", name: "Mean Reversion", key: "MEAN_REVERSION", desc: "Identifies stretched moves that may return toward a recent statistical range.", indicators: ["Bollinger Bands", "RSI", "Z-score"], color: "purple" },
-    { n: "03", name: "Breakout", key: "BREAKOUT", desc: "Tracks price moving beyond a recent range with a volume and volatility check.", indicators: ["Range high/low", "ATR", "Volume"], color: "orange" },
-  ];
-  const [selected, setSelected] = useState("MOMENTUM");
+  const [universe, setUniverse] = useState<UniverseId>("NIFTY50");
+  const [startDate, setStartDate] = useState(dateDaysAgo(365));
+  const [endDate, setEndDate] = useState(dateDaysAgo(0));
+  const [symbol, setSymbol] = useState("RELIANCE");
+  const [capital, setCapital] = useState("1000000");
+  const [oversold, setOversold] = useState("30");
+  const [exitRsi, setExitRsi] = useState("50");
+  const [stopLoss, setStopLoss] = useState("5");
+  const [scan, setScan] = useState<ScanResponse | null>(null);
+  const [backtest, setBacktest] = useState<BacktestResponse | null>(null);
+  const [loading, setLoading] = useState<"scan" | "backtest" | null>(null);
+  const [error, setError] = useState("");
+
+  const settings = {
+    rsi_period: 14,
+    rsi_oversold: Number(oversold),
+    rsi_exit: Number(exitRsi),
+    bb_period: 20,
+    bb_std: 2,
+    stop_loss_pct: Number(stopLoss),
+    cost_bps_per_side: 15,
+    slippage_bps_per_side: 5,
+  };
+
+  async function runScan() {
+    setLoading("scan");
+    setError("");
+    setBacktest(null);
+    try {
+      const result = await postJson<ScanResponse>("/api/v1/strategy/rsi-bollinger/scan", {
+        universe,
+        start_date: dateDaysAgo(180),
+        end_date: endDate,
+        settings,
+      });
+      setScan(result);
+      if (result.results.length > 0 && !result.results.some((row) => row.symbol === symbol)) {
+        setSymbol(result.results[0].symbol);
+      }
+    } catch (reason) {
+      setError(reason instanceof Error ? reason.message : "Signal scan failed.");
+    } finally {
+      setLoading(null);
+    }
+  }
+
+  async function runBacktest() {
+    setLoading("backtest");
+    setError("");
+    try {
+      const result = await postJson<BacktestResponse>("/api/v1/strategy/rsi-bollinger/backtest", {
+        universe,
+        symbol: symbol.trim().toUpperCase(),
+        start_date: startDate,
+        end_date: endDate,
+        initial_capital: Number(capital),
+        settings,
+      });
+      setBacktest(result);
+    } catch (reason) {
+      setError(reason instanceof Error ? reason.message : "Backtest failed.");
+    } finally {
+      setLoading(null);
+    }
+  }
+
   return <>
-    <PageHeading eyebrow="RESEARCH WORKBENCH" title="Strategy Lab" subtitle="Configure baseline rules and review the evidence behind each candidate signal." action={<span className="data-label">BASELINE STRATEGIES</span>} />
-    <div className="notice"><span className="notice-icon">i</span><div><strong>Strategy preview</strong><span>Rules are presented for the demo UI. Signal calculation and backtesting are not connected yet.</span></div><span className="notice-tag">RESEARCH ONLY</span></div>
-    <div className="strategy-grid">{strategies.map((strategy) => <button className={`strategy-card ${selected === strategy.key ? "strategy-selected" : ""}`} key={strategy.key} onClick={() => setSelected(strategy.key)}><div className="strategy-card-top"><span className={`strategy-number ${strategy.color}`}>{strategy.n}</span><span className="select-radio">{selected === strategy.key ? "●" : "○"}</span></div><div className="strategy-name">{strategy.name}</div><code>{strategy.key}_V1</code><p>{strategy.desc}</p><div className="strategy-indicators">{strategy.indicators.map((indicator) => <span key={indicator}>{indicator}</span>)}</div><div className="strategy-footer"><span><i className="status-dot green" /> READY FOR REPLAY</span><span>→</span></div></button>)}</div>
-    <div className="dashboard-grid strategy-bottom"><section className="panel"><div className="panel-heading"><div><div className="section-label">BACKTEST CONFIGURATION</div><h2>Historical replay</h2></div><span className="data-label">SAMPLE SETUP</span></div><div className="form-grid"><label>Market<select><option>India · NSE</option><option>United States · NASDAQ</option></select></label><label>Instrument<select><option>RELIANCE</option><option>TCS</option><option>NVDA</option></select></label><label>Timeframe<select><option>15 minutes</option><option>Daily</option></select></label><label>Starting capital<input value="₹10,00,000" readOnly /></label></div><div className="assumption-line">Costs and slippage will be configurable in the backtest service.</div></section><section className="panel selected-strategy"><div className="section-label">SELECTED STRATEGY</div><h2>{strategies.find((item) => item.key === selected)?.name}</h2><p>Signals will use only candles available at the decision timestamp. Future candles are excluded by design.</p><div className="rule-pill">NO LOOK-AHEAD DATA</div><button className="button-primary" disabled title="Backtest service is not connected yet">Run backtest <span>↗</span></button><small>Backtest engine is coming in the next development step.</small></section></div>
+    <PageHeading eyebrow="INDIA · DAILY EOD RESEARCH" title="RSI + Bollinger Re-entry" subtitle="A deterministic, long-only research strategy for current NIFTY 50 and NIFTY 200 constituents." action={<span className="data-label">STRATEGY V1</span>} />
+    <div className="notice"><span className="notice-icon">i</span><div><strong>How this first version works</strong><span>Arm when RSI is oversold and price closes below the lower band; enter only after price recovers above the band with RSI turning up. Exit at the middle band, the RSI exit level, or the stop.</span></div><span className="notice-tag">DAILY · PAPER RESEARCH</span></div>
+    <div className="dashboard-grid strategy-workbench">
+      <section className="panel">
+        <div className="panel-heading"><div><div className="section-label">UNIVERSE SCAN</div><h2>Find confirmed entry conditions</h2></div><span className="data-label">NSE</span></div>
+        <div className="form-grid strategy-form">
+          <label>Index universe<select value={universe} onChange={(event) => { setUniverse(event.target.value as UniverseId); setScan(null); setBacktest(null); }}><option value="NIFTY50">NIFTY 50 · 50 stocks</option><option value="NIFTY200">NIFTY 200 · 200 stocks</option></select></label>
+          <label>RSI oversold<input type="number" min="5" max="45" value={oversold} onChange={(event) => setOversold(event.target.value)} /></label>
+          <label>RSI exit level<input type="number" min="40" max="90" value={exitRsi} onChange={(event) => setExitRsi(event.target.value)} /></label>
+          <label>Stop loss (%)<input type="number" min="0.1" max="25" step="0.1" value={stopLoss} onChange={(event) => setStopLoss(event.target.value)} /></label>
+        </div>
+        <div className="assumption-line">Uses adjusted daily OHLCV when TEJHQ_API_KEY is configured. A cold NIFTY 200 scan may use up to 200 TejHQ requests; repeat scans are cached by the backend.</div>
+        <button className="button-primary" onClick={runScan} disabled={loading !== null}>{loading === "scan" ? "Scanning constituents…" : "Scan latest signals"} <span>↗</span></button>
+      </section>
+      <section className="panel">
+        <div className="panel-heading"><div><div className="section-label">SINGLE-STOCK BACKTEST</div><h2>Review one constituent</h2></div><span className="data-label">NEXT-OPEN FILLS</span></div>
+        <div className="form-grid strategy-form">
+          <label>Symbol<input value={symbol} onChange={(event) => setSymbol(event.target.value.toUpperCase())} placeholder="RELIANCE" /></label>
+          <label>Starting capital (₹)<input type="number" min="1000" value={capital} onChange={(event) => setCapital(event.target.value)} /></label>
+          <label>From<input type="date" value={startDate} max={endDate} onChange={(event) => setStartDate(event.target.value)} /></label>
+          <label>To<input type="date" value={endDate} min={startDate} onChange={(event) => setEndDate(event.target.value)} /></label>
+        </div>
+        <div className="assumption-line">Backtest costs: 15 bps per side plus 5 bps slippage per side. Both are estimates and configurable in the API.</div>
+        <button className="button-quiet" onClick={runBacktest} disabled={loading !== null || !symbol.trim()}>{loading === "backtest" ? "Running backtest…" : "Run selected-symbol backtest"} <span>↗</span></button>
+      </section>
+    </div>
+    {error && <div className="notice warning-notice"><span className="notice-icon">!</span><div><strong>Request could not complete</strong><span>{error}</span></div></div>}
+    {scan && <>
+      <section className="panel strategy-results">
+        <div className="panel-heading"><div><div className="section-label">LATEST TECHNICAL CONDITIONS</div><h2>{scan.universe === "NIFTY50" ? "NIFTY 50" : "NIFTY 200"} constituent scan</h2></div><span className="small-muted">{scan.scanned}/{scan.total_constituents} scanned · {scan.price_source}</span></div>
+        <div className="notice warning-notice compact-notice"><span className="notice-icon">!</span><div><strong>Current members only</strong><span>{scan.survivorship_warning}</span></div></div>
+        {scan.failed > 0 && <div className="assumption-line">{scan.failed} symbols could not be read. Check provider limits or the failed-symbol details in the API response.</div>}
+        <div className="table-wrap"><table><thead><tr><th>SYMBOL</th><th>COMPANY</th><th>DATE</th><th>ADJ. CLOSE</th><th>RSI</th><th>LOWER BB</th><th>STATUS</th><th>REASON</th></tr></thead><tbody>{scan.results.map((row) => <tr key={row.symbol} onClick={() => setSymbol(row.symbol)} className="strategy-signal-row"><td><b>{row.symbol}</b></td><td>{row.company}</td><td>{row.date}</td><td>{formatINR(row.close)}</td><td>{row.rsi === null ? "—" : row.rsi.toFixed(1)}</td><td>{row.bb_lower === null ? "—" : formatINR(row.bb_lower)}</td><td><span className={"signal " + (row.signal === "BUY" ? "buy" : row.signal === "EXIT IF HELD" ? "sell" : "hold")}>{row.signal === "EXIT IF HELD" ? "EXIT (IF HELD)" : row.signal}</span></td><td>{row.reason}</td></tr>)}</tbody></table></div>
+      </section>
+    </>}
+    {backtest && <section className="panel strategy-results">
+      <div className="panel-heading"><div><div className="section-label">HISTORICAL REPLAY · {backtest.symbol}</div><h2>{backtest.company}</h2></div><span className="small-muted">{backtest.price_source}</span></div>
+      <div className="stat-grid strategy-stat-grid">
+        <StatCard label="NET RETURN" value={backtest.summary.total_return_pct.toFixed(2) + "%"} delta={formatINR(backtest.summary.net_pnl)} positive={backtest.summary.net_pnl >= 0} detail={"Final equity " + formatINR(backtest.summary.final_equity)} icon="↗" />
+        <StatCard label="MAX DRAWDOWN" value={backtest.summary.max_drawdown_pct.toFixed(2) + "%"} delta="Peak-to-trough" positive={false} detail="Computed on daily marked equity" icon="↘" />
+        <StatCard label="WIN RATE" value={backtest.summary.win_rate_pct.toFixed(1) + "%"} delta={backtest.summary.trade_count + " closed trades"} positive={backtest.summary.win_rate_pct >= 50} detail={"Profit factor " + (backtest.summary.profit_factor === null ? "—" : backtest.summary.profit_factor.toFixed(2))} icon="◎" />
+        <StatCard label="INITIAL CAPITAL" value={formatINR(backtest.summary.initial_capital)} delta="Long only" positive={true} detail="Single-symbol simulation" icon="₹" />
+      </div>
+      <div className="assumption-line">{backtest.survivorship_warning} Entry and exit decisions use completed daily bars; orders are simulated at the next session open, except stop-loss fills.</div>
+      <div className="table-wrap"><table><thead><tr><th>ENTRY</th><th>EXIT</th><th>BUY PRICE</th><th>SELL PRICE</th><th>QTY</th><th>NET P&amp;L</th><th>RETURN</th><th>EXIT REASON</th></tr></thead><tbody>{backtest.trades.map((trade, index) => <tr key={trade.entry_date + "-" + index}><td>{trade.entry_date}</td><td>{trade.exit_date}</td><td>{formatINR(trade.entry_price)}</td><td>{formatINR(trade.exit_price)}</td><td>{trade.quantity}</td><td className={trade.net_pnl >= 0 ? "up" : "down"}>{formatINR(trade.net_pnl)}</td><td>{trade.return_pct.toFixed(2)}%</td><td>{trade.exit_reason}</td></tr>)}{backtest.trades.length === 0 && <tr><td colSpan={8}>No completed entries in this date range under the selected rules.</td></tr>}</tbody></table></div>
+    </section>}
+    <div className="assumption-line strategy-footnote">This is an educational, end-of-day strategy simulator. It does not place orders. Indicator math is deterministic; AI is not used to invent or alter signals. Use paper results and out-of-sample evaluation before drawing conclusions.</div>
   </>;
 }
-
 function PaperTerminal() {
   const [message, setMessage] = useState("");
   return <>

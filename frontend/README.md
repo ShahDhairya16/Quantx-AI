@@ -1,18 +1,18 @@
 # QUANTX AI frontend
 
-React + TypeScript demo UI for QUANTX AI. Current market, strategy, paper terminal, and arena figures are illustrative sample data; they are not live market data and do not submit orders.
+React + TypeScript demo app with the first live research workflow: NIFTY 50/200 RSI and Bollinger daily signal scan plus a selected-stock historical backtest. Other screens remain prototype views with synthetic sample data.
 
 ## Run locally (Windows PowerShell)
 
 Prerequisites: Node.js 20.19+ or 22.12+.
 
-```powershell
+~~~powershell
 cd D:\QUANTX_AI\frontend
 npm install
 Copy-Item .env.example .env
 npm run dev
-```
+~~~
 
-Open `http://127.0.0.1:5173`. Vite proxies `/api` to the local FastAPI backend at `http://127.0.0.1:8001` by default. Leave `VITE_API_BASE_URL` blank for local development. If the API is hosted separately, set `VITE_API_BASE_URL` to its HTTPS base URL and rebuild/redeploy the frontend.
+Open http://127.0.0.1:5173. Keep the FastAPI backend running on port 8001 in another terminal. Vite proxies /api requests to the backend in local development.
 
-Do not put database passwords or server-only Supabase keys in frontend environment variables. Only values prefixed with `VITE_` are intended for the browser bundle.
+Only set VITE_API_BASE_URL when the API is hosted at a separate URL. The TejHQ key is server-only: place it in backend/.env, never in frontend/.env or browser code.
