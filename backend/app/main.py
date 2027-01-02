@@ -2,12 +2,16 @@ from datetime import datetime, timezone
 import os
 
 from dotenv import load_dotenv
+
+load_dotenv()
+
 from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
 
+from app.auth import router as auth_router
+from app.indicator_routes import router as indicator_router
+from app.market_routes import router as market_router
 from app.strategy.routes import router as strategy_router
-
-load_dotenv()
 
 allowed_origins = [
     origin.strip()
@@ -20,7 +24,7 @@ allowed_origins = [
 
 app = FastAPI(
     title="QUANTX AI API",
-    version="0.2.0",
+    version="0.3.0",
     description=(
         "Education and research backend with a deterministic RSI/Bollinger daily strategy "
         "for current NIFTY 50 and NIFTY 200 constituents."
@@ -33,6 +37,9 @@ app.add_middleware(
     allow_methods=["*"],
     allow_headers=["*"],
 )
+app.include_router(auth_router)
+app.include_router(market_router)
+app.include_router(indicator_router)
 app.include_router(strategy_router)
 
 

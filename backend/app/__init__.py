@@ -1,1 +1,5 @@
-"""QUANTX AI Python analysis service."""
+"""QUANTX AI backend package initialization."""
+
+from dotenv import load_dotenv
+
+load_dotenv()

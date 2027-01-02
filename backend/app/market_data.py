@@ -24,6 +24,7 @@ class Bar:
     low: float
     close: float
     volume: int
+    raw_close: float
     adjusted: bool
 
 
@@ -133,6 +134,7 @@ class MarketDataProvider:
                         low=float(row["low"]) * factor,
                         close=float(adj_close) if adjusted and adj_close is not None else raw_close * factor,
                         volume=int(float(row.get("volume") or 0)),
+                        raw_close=raw_close,
                         adjusted=adjusted,
                     )
                 )
@@ -142,3 +144,17 @@ class MarketDataProvider:
         async with self._lock:
             self._prices[cache_key] = (time.monotonic() + 6 * 60 * 60, bars)
         return bars
+
+    async def snapshot(self, trading_date: date) -> list[dict[str, Any]]:
+        url = f"{self.base_url}/v1/snapshot/nse"
+        try:
+            async with httpx.AsyncClient(timeout=30, follow_redirects=True) as client:
+                response = await client.get(url, params={"date": trading_date.isoformat()})
+            response.raise_for_status()
+            payload: Any = response.json()
+        except (httpx.HTTPError, ValueError) as exc:
+            raise MarketDataError(f"TejHQ snapshot request failed for {trading_date}: {exc}") from exc
+        rows = payload.get("data", []) if isinstance(payload, dict) else payload
+        if not isinstance(rows, list):
+            raise MarketDataError("TejHQ returned an unexpected snapshot response.")
+        return [row for row in rows if isinstance(row, dict)]

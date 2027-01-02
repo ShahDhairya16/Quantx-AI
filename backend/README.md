@@ -1,6 +1,6 @@
 # QUANTX AI FastAPI backend
 
-FastAPI application for an educational India-market research simulator. It provides NIFTY universe scans and a deterministic RSI/Bollinger daily strategy. It does not place orders.
+FastAPI API for the educational India-market research simulator. It provides Supabase-backed demo login, EOD market price endpoints, NIFTY universe listing/snapshot routes, separate RSI and Bollinger endpoints, and the RSI/Bollinger strategy.
 
 ## Windows PowerShell setup
 
@@ -14,53 +14,38 @@ Copy-Item .env.example .env
 notepad .env
 ~~~
 
-Set TEJHQ_API_KEY in .env, save, then run:
+Set `SUPABASE_URL`, `SUPABASE_SECRET_KEY`, and `QUANTX_AUTH_SECRET`. Use the Supabase project's **secret** API key, which must remain server-side. Add `TEJHQ_API_KEY` if available. Generate a session secret with:
+
+~~~powershell
+python -c "import secrets; print(secrets.token_urlsafe(48))"
+~~~
+
+Run `database/supabase/001_auth_users.sql` in Supabase SQL Editor before logging in. Then start:
 
 ~~~powershell
 python -m uvicorn app.main:app --reload --host 127.0.0.1 --port 8001
 ~~~
 
-Swagger: http://127.0.0.1:8001/docs.
+Swagger: http://127.0.0.1:8001/docs. Authenticate with the demo account seeded by the SQL migration.
 
-## Strategy API
+## Authentication
 
-### Scan the latest setup state across an index
+`POST /api/v1/auth/login` accepts `{"email":"...","password":"..."}` and reads the account through Supabase's server-only Data API key. The SQL migration stores a salted PBKDF2 password hash. Login returns a signed bearer token that expires in 12 hours. `GET /api/v1/auth/me` validates the token. Market, indicator, and strategy routes require it. There is no registration or password reset yet.
 
-~~~json
-{
-  "universe": "NIFTY50",
-  "start_date": "2026-07-01",
-  "end_date": "2026-12-29",
-  "settings": {
-    "rsi_period": 14,
-    "rsi_oversold": 30,
-    "rsi_exit": 50,
-    "bb_period": 20,
-    "bb_std": 2,
-    "stop_loss_pct": 5,
-    "cost_bps_per_side": 15,
-    "slippage_bps_per_side": 5
-  }
-}
-~~~
+Never add `SUPABASE_SECRET_KEY`, TejHQ keys, or `.env` to Git or frontend environment variables. The SQL migration contains a hash, not the demo plaintext password.
 
-POST this body to /api/v1/strategy/rsi-bollinger/scan. Set universe to NIFTY50 or NIFTY200.
+## Routes
 
-### Backtest one member
+- `POST /api/v1/auth/login`
+- `GET /api/v1/auth/me`
+- `GET /api/v1/market/stocks/{symbol}/latest`
+- `GET /api/v1/market/stocks/{symbol}/price?date=YYYY-MM-DD`
+- `GET /api/v1/market/universes/{universe}/stocks`
+- `GET /api/v1/market/universes/{universe}/prices?date=YYYY-MM-DD`
+- `GET /api/v1/indicators/rsi/{symbol}?period=14`
+- `GET /api/v1/indicators/bollinger/{symbol}?period=20&std_dev=2`
+- `GET /api/v1/strategy/universes`
+- `POST /api/v1/strategy/rsi-bollinger/scan`
+- `POST /api/v1/strategy/rsi-bollinger/backtest`
 
-POST to /api/v1/strategy/rsi-bollinger/backtest with universe, symbol, start_date, end_date, optional initial_capital, and the same settings. It verifies the symbol against the current constituent CSV, then returns summary metrics, equity curve, and closed trades.
-
-## Data
-
-- TejHQ supplies daily end-of-day NSE bars. TEJHQ_API_KEY enables split/bonus/dividend-adjusted rows. Keep the key in .env or deployment secrets.
-- The current NIFTY 50/200 member lists are read from the public NSE Indices CSVs and cached for 12 hours.
-- A cold scan requests one history series per current constituent. The backend limits concurrency and caches each series in memory for six hours.
-- Current constituents are not historical point-in-time membership. Older tests therefore have survivorship bias.
-- Without TEJHQ_API_KEY, requests fall back to raw OHLCV, which may contain corporate-action jumps.
-
-The strategy assumes a long-only cash-equity simulation. It uses completed close data for signals and next-session open fills, with a configurable stop, cost estimate, and slippage estimate. Those cost defaults are placeholders and need calibration for a chosen broker and order style.
-
-TejHQ publishes the free-key tier for personal use. Since this is a team project and the UI can display provider-derived values, confirm the data-use terms with TejHQ before sharing the live-data demo or redistributing provider data.
-
-The API key is excluded from Git. Do not put it in the frontend or commit it.
-
+Daily prices are EOD, not live. Current index membership is used, which can introduce survivorship bias in historical evaluation. TejHQ data rights and quotas apply.

@@ -1,5 +1,5 @@
 import { useEffect, useState } from "react";
-import type { ReactNode } from "react";
+import type { FormEvent, ReactNode } from "react";
 
 type Screen = "Overview" | "Market Explorer" | "Strategy Lab" | "Paper Terminal" | "AI vs AI Arena";
 type HealthState = "checking" | "online" | "offline";
@@ -29,13 +29,21 @@ type BacktestResponse = {
   }>;
 };
 
-async function postJson<T>(path: string, body: unknown): Promise<T> {
+async function requestJson<T>(path: string, init?: RequestInit): Promise<T> {
+  const token = localStorage.getItem("quantx_access_token");
   const response = await fetch(API_BASE_URL + path, {
-    method: "POST",
-    headers: { "Content-Type": "application/json" },
-    body: JSON.stringify(body),
+    ...init,
+    headers: {
+      ...(init?.headers ?? {}),
+      ...(token ? { Authorization: "Bearer " + token } : {}),
+      ...(init?.body ? { "Content-Type": "application/json" } : {}),
+    },
   });
   const payload = await response.json().catch(() => ({}));
+  if (response.status === 401) {
+    localStorage.removeItem("quantx_access_token");
+    window.dispatchEvent(new Event("quantx-auth-expired"));
+  }
   if (!response.ok) {
     const detail = typeof payload === "object" && payload !== null && "detail" in payload
       ? String((payload as { detail: unknown }).detail)
@@ -44,6 +52,25 @@ async function postJson<T>(path: string, body: unknown): Promise<T> {
   }
   return payload as T;
 }
+
+function postJson<T>(path: string, body: unknown): Promise<T> {
+  return requestJson<T>(path, { method: "POST", body: JSON.stringify(body) });
+}
+
+function getJson<T>(path: string): Promise<T> {
+  return requestJson<T>(path);
+}
+
+type StockMember = { symbol: string; company: string };
+type StockPrice = {
+  symbol: string; company?: string; date: string; open: number; high: number;
+  low: number; close: number; raw_close: number; adjusted_close: number | null;
+  adjusted: boolean; volume: number; source: string;
+};
+type UniversePrices = {
+  universe: UniverseId; date: string; count: number; expected_count: number;
+  missing_symbols: string[]; prices: StockPrice[];
+};
 
 function dateDaysAgo(days: number): string {
   const value = new Date();
@@ -67,22 +94,62 @@ const navigation: { label: Screen; short: string }[] = [
   { label: "AI vs AI Arena", short: "05" },
 ];
 
-const instrumentRows = [
-  { symbol: "RELIANCE", name: "Reliance Industries", market: "INDIA", price: "₹1,462.80", change: "+1.24%", positive: true },
-  { symbol: "TCS", name: "Tata Consultancy Services", market: "INDIA", price: "₹3,918.25", change: "+0.68%", positive: true },
-  { symbol: "NVDA", name: "NVIDIA Corporation", market: "US", price: "$142.36", change: "+2.14%", positive: true },
-  { symbol: "AAPL", name: "Apple Inc.", market: "US", price: "$231.72", change: "−0.32%", positive: false },
-];
+function LoginScreen({ onAuthenticated }: { onAuthenticated: (token: string) => void }) {
+  const [email, setEmail] = useState("");
+  const [password, setPassword] = useState("");
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState("");
 
+  async function submitLogin(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    setBusy(true);
+    setError("");
+    try {
+      const result = await requestJson<{ access_token: string }>("/api/v1/auth/login", {
+        method: "POST",
+        body: JSON.stringify({ email, password }),
+      });
+      localStorage.setItem("quantx_access_token", result.access_token);
+      onAuthenticated(result.access_token);
+    } catch (reason) {
+      setError(reason instanceof Error ? reason.message : "Login failed.");
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  return <main className="login-shell">
+    <section className="login-card">
+      <a className="brand login-brand" href="#login"><span className="brand-mark">Q</span><span><strong>QUANTX</strong><small>AI TRADING LAB</small></span></a>
+      <div className="section-label">SECURE PROJECT WORKSPACE</div>
+      <h1>Sign in</h1>
+      <p>Use the demo credentials configured by your project administrator.</p>
+      <form onSubmit={submitLogin} className="login-form">
+        <label>Email<input type="email" autoComplete="username" value={email} onChange={(event) => setEmail(event.target.value)} required /></label>
+        <label>Password<input type="password" autoComplete="current-password" value={password} onChange={(event) => setPassword(event.target.value)} required /></label>
+        {error && <div className="login-error">{error}</div>}
+        <button className="button-primary full-button" type="submit" disabled={busy}>{busy ? "Signing in…" : "Sign in"} <span>→</span></button>
+      </form>
+      <small className="login-footnote">Research simulator · no real orders</small>
+    </section>
+  </main>;
+}
 function App() {
+  const [accessToken, setAccessToken] = useState(() => localStorage.getItem("quantx_access_token") ?? "");
   const [screen, setScreen] = useState<Screen>("Overview");
   const [health, setHealth] = useState<HealthState>("checking");
   const [pythonHealth, setPythonHealth] = useState<HealthState>("checking");
   const [market, setMarket] = useState<"INDIA" | "US">("INDIA");
 
   useEffect(() => {
+    const expireSession = () => setAccessToken("");
+    window.addEventListener("quantx-auth-expired", expireSession);
+    return () => window.removeEventListener("quantx-auth-expired", expireSession);
+  }, []);
+
+  useEffect(() => {
     let active = true;
-    fetch(`${API_BASE_URL}/api/v1/health`)
+    fetch(API_BASE_URL + "/api/v1/health")
       .then((response) => {
         if (!response.ok) throw new Error("Backend unavailable");
         return response.json();
@@ -91,7 +158,7 @@ function App() {
         if (active) setHealth(data.status === "UP" ? "online" : "offline");
       })
       .catch(() => active && setHealth("offline"));
-    fetch(`${API_BASE_URL}/api/v1/engine/health`)
+    fetch(API_BASE_URL + "/api/v1/engine/health")
       .then((response) => {
         if (!response.ok) throw new Error("Python API unavailable");
         return response.json();
@@ -105,6 +172,7 @@ function App() {
     };
   }, []);
 
+  if (!accessToken) return <LoginScreen onAuthenticated={setAccessToken} />;
   return (
     <div className="app-shell">
       <aside className="sidebar">
@@ -126,7 +194,7 @@ function App() {
             <span className={`status-dot ${health === "online" ? "green" : health === "checking" ? "amber" : "red"}`} />
             <div><strong>{health === "online" ? "Backend connected" : health === "checking" ? "Checking backend" : "Backend offline"}</strong><small>FastAPI backend</small></div>
           </div>
-          <div className="user-chip"><div className="avatar">DS</div><div><strong>Dhairya Shah</strong><small>Project workspace</small></div><span className="more">···</span></div>
+          <div className="user-chip"><div className="avatar">Q</div><div><strong>Project user</strong><small>Authenticated</small></div><button className="logout-button" onClick={() => { localStorage.removeItem("quantx_access_token"); setAccessToken(""); }}>Sign out</button></div>
         </div>
       </aside>
 
@@ -212,19 +280,92 @@ function RiskRow({ label, value, width }: { label: string; value: string; width:
 }
 
 function MarketExplorer({ market, setMarket }: { market: "INDIA" | "US"; setMarket: (value: "INDIA" | "US") => void }) {
-  const rows = instrumentRows.filter((row) => row.market === market);
+  const [universe, setUniverse] = useState<UniverseId>("NIFTY50");
+  const [tradingDate, setTradingDate] = useState(dateDaysAgo(1));
+  const [symbol, setSymbol] = useState("RELIANCE");
+  const [stocks, setStocks] = useState<StockMember[]>([]);
+  const [prices, setPrices] = useState<UniversePrices | null>(null);
+  const [singlePrice, setSinglePrice] = useState<(StockPrice & { note?: string; latest_available?: boolean }) | null>(null);
+  const [loading, setLoading] = useState("");
+  const [error, setError] = useState("");
+
+  async function loadStocks() {
+    setLoading("stocks");
+    setError("");
+    try {
+      const result = await getJson<{ stocks: StockMember[] }>("/api/v1/market/universes/" + universe + "/stocks");
+      setStocks(result.stocks);
+      setPrices(null);
+    } catch (reason) {
+      setError(reason instanceof Error ? reason.message : "Could not load the constituent list.");
+    } finally {
+      setLoading("");
+    }
+  }
+
+  async function loadPrices() {
+    setLoading("prices");
+    setError("");
+    try {
+      const result = await getJson<UniversePrices>(
+        "/api/v1/market/universes/" + universe + "/prices?date=" + encodeURIComponent(tradingDate),
+      );
+      setPrices(result);
+    } catch (reason) {
+      setError(reason instanceof Error ? reason.message : "Could not load the daily snapshot.");
+    } finally {
+      setLoading("");
+    }
+  }
+
+  async function loadSymbolPrice(latest: boolean) {
+    setLoading("symbol");
+    setError("");
+    setSinglePrice(null);
+    try {
+      const path = latest
+        ? "/api/v1/market/stocks/" + encodeURIComponent(symbol.trim().toUpperCase()) + "/latest"
+        : "/api/v1/market/stocks/" + encodeURIComponent(symbol.trim().toUpperCase()) + "/price?date=" + encodeURIComponent(tradingDate);
+      const result = await getJson<StockPrice & { note?: string; latest_available?: boolean }>(path);
+      setSinglePrice(result);
+    } catch (reason) {
+      setError(reason instanceof Error ? reason.message : "Could not load this stock price.");
+    } finally {
+      setLoading("");
+    }
+  }
+
+  if (market === "US") {
+    return <>
+      <PageHeading eyebrow="MARKET DATA · US" title="US market" subtitle="The first connected market-data workflow is India EOD through TejHQ. US data is not connected yet." action={<span className="data-label">NOT CONNECTED</span>} />
+      <div className="market-controls"><div className="segmented"><button onClick={() => setMarket("INDIA")}>🇮🇳 India <small>INR</small></button><button className="selected">🇺🇸 United States <small>USD</small></button></div></div>
+      <section className="panel"><div className="section-label">DATA PROVIDER</div><h2>US provider is a separate integration</h2><p className="small-muted">The India API uses NSE daily closes and does not return US exchange prices.</p></section>
+    </>;
+  }
+
   return <>
-    <PageHeading eyebrow="MARKET DATA · HISTORICAL REPLAY" title="Market Explorer" subtitle="Inspect a curated India and US universe with clearly labeled demo data." action={<span className="replay-pill"><span className="pulse-dot" /> SAMPLE REPLAY</span>} />
-    <div className="market-controls"><div className="segmented"><button className={market === "INDIA" ? "selected" : ""} onClick={() => setMarket("INDIA")}>🇮🇳 India <small>INR</small></button><button className={market === "US" ? "selected" : ""} onClick={() => setMarket("US")}>🇺🇸 United States <small>USD</small></button></div><select aria-label="Timeframe"><option>15 minute</option><option>Daily</option></select><button className="button-quiet">Jan 06 – Jan 12, 2027⌄</button></div>
-    <section className="panel explorer-chart"><div className="panel-heading"><div><div className="section-label">{market === "INDIA" ? "NSE · INDIA · INR" : "NASDAQ · US · USD"}</div><h2>{market === "INDIA" ? "RELIANCE" : "NVDA"} <span className="quote-change">+1.24%</span></h2></div><div className="ohlc"><span>O <b>{market === "INDIA" ? "1,454.10" : "140.82"}</b></span><span>H <b>{market === "INDIA" ? "1,468.90" : "143.12"}</b></span><span>L <b>{market === "INDIA" ? "1,450.20" : "140.54"}</b></span><span>C <b>{market === "INDIA" ? "1,462.80" : "142.36"}</b></span></div></div>
-      <div className="candles"><div className="chart-grid candles-grid"><span>1,480</span><span>1,470</span><span>1,460</span><span>1,450</span><span>1,440</span></div>{Array.from({ length: 34 }, (_, i) => { const up = (i * 7 + 3) % 5 > 1; const height = 27 + ((i * 17) % 52); const offset = 16 + ((i * 11) % 38); return <div className={`candle ${up ? "candle-up" : "candle-down"}`} key={i} style={{ height, marginTop: offset }}><i /></div>; })}</div>
-      <div className="chart-axis"><span>09:30</span><span>10:15</span><span>11:00</span><span>11:45</span><span>12:30</span><span>13:15</span><span>14:00</span><span>15:15</span></div>
-      <div className="indicator-row"><span>INDICATORS</span><b>EMA 20</b><b>RSI 14</b><b>Bollinger Bands</b><button>＋ Add indicator</button></div>
+    <PageHeading eyebrow="NSE · DAILY END-OF-DAY DATA" title="India Market Explorer" subtitle="Current NIFTY constituents and TejHQ daily closing prices." action={<span className="replay-pill"><span className="pulse-dot" /> EOD DATA</span>} />
+    <div className="market-controls"><div className="segmented"><button className="selected">🇮🇳 India <small>INR</small></button><button onClick={() => setMarket("US")}>🇺🇸 United States <small>USD</small></button></div>
+      <select aria-label="NIFTY universe" value={universe} onChange={(event) => { setUniverse(event.target.value as UniverseId); setStocks([]); setPrices(null); }}><option value="NIFTY50">NIFTY 50</option><option value="NIFTY200">NIFTY 200</option></select>
+      <input aria-label="Trading date" type="date" value={tradingDate} onChange={(event) => setTradingDate(event.target.value)} />
+      <button className="button-quiet" onClick={loadStocks} disabled={loading !== ""}>{loading === "stocks" ? "Loading…" : "Load constituents"}</button>
+      <button className="button-primary" onClick={loadPrices} disabled={loading !== ""}>{loading === "prices" ? "Fetching closes…" : "Fetch all closes"} <span>↗</span></button>
+    </div>
+    <section className="panel market-single-panel">
+      <div className="panel-heading"><div><div className="section-label">ONE STOCK · DAILY CLOSE</div><h2>Latest or selected-date price</h2></div><span className="data-label">TEJHQ</span></div>
+      <div className="market-single-controls">
+        <label>Symbol<input value={symbol} onChange={(event) => setSymbol(event.target.value.toUpperCase())} placeholder="RELIANCE" /></label>
+        <button className="button-quiet" onClick={() => loadSymbolPrice(true)} disabled={loading !== "" || !symbol.trim()}>{loading === "symbol" ? "Fetching…" : "Latest available close"}</button>
+        <button className="button-quiet" onClick={() => loadSymbolPrice(false)} disabled={loading !== "" || !symbol.trim()}>Close on selected date</button>
+      </div>
+      {singlePrice && <div className="price-result"><div><span>{singlePrice.symbol} · {singlePrice.date}</span><strong>{formatINR(singlePrice.close)}</strong><small>{singlePrice.adjusted ? "Corporate-action adjusted close" : "Raw close"} · volume {singlePrice.volume.toLocaleString("en-IN")}</small></div><span className="data-label">{singlePrice.source}</span></div>}
+      <div className="assumption-line">Latest means the newest EOD bar currently available; it may be the previous trading session until TejHQ publishes today’s bhavcopy.</div>
     </section>
-    <section className="panel instrument-panel"><div className="panel-heading"><div><div className="section-label">CURATED UNIVERSE</div><h2>{market === "INDIA" ? "Indian equities" : "US equities"}</h2></div><span className="small-muted">{rows.length} demo instruments</span></div><div className="table-wrap"><table><thead><tr><th>SYMBOL</th><th>COMPANY</th><th>MARKET</th><th>LAST PRICE</th><th>CHANGE</th><th>DATA MODE</th></tr></thead><tbody>{rows.map((row) => <tr key={row.symbol}><td><b>{row.symbol}</b></td><td>{row.name}</td><td>{row.market}</td><td>{row.price}</td><td className="up">{row.change}</td><td><span className="data-label">SAMPLE</span></td></tr>)}</tbody></table></div></section>
+    {error && <div className="notice warning-notice"><span className="notice-icon">!</span><div><strong>Market request failed</strong><span>{error}</span></div></div>}
+    {prices && <section className="panel instrument-panel market-data-panel"><div className="panel-heading"><div><div className="section-label">ONE TRADING DATE</div><h2>{prices.universe} · {prices.date}</h2></div><span className="small-muted">{prices.count}/{prices.expected_count} prices</span></div><div className="table-wrap"><table><thead><tr><th>SYMBOL</th><th>COMPANY</th><th>DATE</th><th>OPEN</th><th>HIGH</th><th>LOW</th><th>CLOSE</th><th>VOLUME</th></tr></thead><tbody>{prices.prices.map((row) => <tr key={row.symbol} onClick={() => setSymbol(row.symbol)} className="strategy-signal-row"><td><b>{row.symbol}</b></td><td>{row.company}</td><td>{row.date}</td><td>{formatINR(row.open)}</td><td>{formatINR(row.high)}</td><td>{formatINR(row.low)}</td><td>{formatINR(row.close)}</td><td>{row.volume.toLocaleString("en-IN")}</td></tr>)}</tbody></table></div>{prices.missing_symbols.length > 0 && <div className="assumption-line">No snapshot row for: {prices.missing_symbols.join(", ")}</div>}</section>}
+    {!prices && stocks.length > 0 && <section className="panel instrument-panel market-data-panel"><div className="panel-heading"><div><div className="section-label">CURRENT CONSTITUENTS</div><h2>{universe}</h2></div><span className="small-muted">{stocks.length} stocks</span></div><div className="table-wrap"><table><thead><tr><th>SYMBOL</th><th>COMPANY</th></tr></thead><tbody>{stocks.map((row) => <tr key={row.symbol} onClick={() => setSymbol(row.symbol)} className="strategy-signal-row"><td><b>{row.symbol}</b></td><td>{row.company}</td></tr>)}</tbody></table></div><div className="assumption-line">This is today’s constituent list, not a historical point-in-time membership list.</div></section>}
   </>;
 }
-
 function StrategyLab() {
   const [universe, setUniverse] = useState<UniverseId>("NIFTY50");
   const [startDate, setStartDate] = useState(dateDaysAgo(365));
