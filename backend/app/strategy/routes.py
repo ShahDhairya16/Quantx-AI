@@ -4,13 +4,14 @@ import asyncio
 from datetime import date, timedelta
 from typing import Literal
 
-from fastapi import APIRouter, HTTPException
+from fastapi import APIRouter, Depends, HTTPException
 from pydantic import BaseModel, Field, model_validator
 
+from app.auth import get_current_user
 from app.market_data import MarketDataError, MarketDataProvider
 from app.strategy.rsi_bollinger import StrategyParameters, backtest, scan_latest
 
-router = APIRouter(prefix="/api/v1/strategy", tags=["strategy"])
+router = APIRouter(prefix="/api/v1/strategy", tags=["strategy"], dependencies=[Depends(get_current_user)])
 market_data = MarketDataProvider()
 SCAN_CONCURRENCY = 8
 

@@ -20,7 +20,7 @@ class StrategyParameters:
     slippage_bps_per_side: float = 5.0
 
 
-def _indicators(bars: list[Bar], params: StrategyParameters) -> list[dict[str, Any]]:
+def calculate_indicators(bars: list[Bar], params: StrategyParameters) -> list[dict[str, Any]]:
     closes = [bar.close for bar in bars]
     rsi: list[float | None] = [None] * len(bars)
     gains = [max(closes[i] - closes[i - 1], 0.0) for i in range(1, len(closes))]
@@ -99,7 +99,7 @@ def _indicators(bars: list[Bar], params: StrategyParameters) -> list[dict[str, A
 def scan_latest(bars: list[Bar], params: StrategyParameters, start_date: date, end_date: date) -> dict[str, Any] | None:
     if not bars:
         return None
-    rows = _indicators(bars, params)
+    rows = calculate_indicators(bars, params)
     eligible = [row for row in rows if start_date <= row["bar"].date <= end_date]
     if not eligible:
         return None
@@ -119,7 +119,7 @@ def scan_latest(bars: list[Bar], params: StrategyParameters, start_date: date, e
 
 
 def backtest(bars: list[Bar], params: StrategyParameters, start_date: date, end_date: date, initial_capital: float) -> dict[str, Any]:
-    rows = _indicators(bars, params)
+    rows = calculate_indicators(bars, params)
     rows = [row for row in rows if row["bar"].date <= end_date]
     cash = float(initial_capital)
     shares = 0

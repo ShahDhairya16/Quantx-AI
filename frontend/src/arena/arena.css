@@ -1,0 +1,87 @@
+/* Arena screens. Shared table, chart and heading styles live in strategies.css. */
+.arena-tabs a{color:#8190a1;border-radius:3px;padding:8px 13px;font-size:11px;text-decoration:none}
+.arena-tabs a.selected{background:#1a2a32;color:#a1e4d5}
+:is(.arena-tabs,.battle-form,.replay-panel,.battle-history,.season-setup,.season-head,.quant-table) :is(a,button,input,summary):focus-visible{outline:2px solid var(--teal);outline-offset:2px}
+.battle-form,.replay-panel,.winner-panel,.season-setup,.season-head,.contestant-detail,.content>.panel{margin-bottom:13px}
+
+.battle-fields{display:flex;align-items:flex-end;flex-wrap:wrap;gap:12px}
+.battle-fields label{display:grid;gap:5px;color:var(--muted);font-size:11px}
+.battle-fields input{border:1px solid #283444;background:#0c121a;color:#dce6ef;border-radius:4px;padding:7px 9px;font-size:12px;color-scheme:dark}
+.battle-fields input[type=number]{width:104px}
+.battle-fields .button-primary{margin-left:auto}
+.contestant-picks{display:flex;flex-wrap:wrap;gap:8px 18px;margin:14px 0 9px}
+.contestant-picks label{display:flex;align-items:center;gap:7px;color:#b9c5d1;font-size:12px;cursor:pointer}
+.contestant-picks input,.provider-list input{accent-color:var(--teal)}
+.form-hint{color:#77879a;font-size:11px}
+.battle-form .run-progress{margin:13px 0 0}
+
+.replay-panel{padding:20px}
+.replay-panel p{margin:5px 0 0}.replay-panel .small-muted,.winner-panel .small-muted,.season-head .small-muted,.contestant-detail .small-muted{font-size:12px}
+.replay-layout{display:grid;grid-template-columns:minmax(0,1fr) 290px;gap:28px}
+.replay-controls{display:flex;align-items:center;gap:14px}
+.replay-controls .button-primary{min-width:96px}
+.replay-controls input{flex:1;min-width:0;accent-color:var(--teal)}
+.replay-side h3,.contestant-detail h3,.winner-panel h3,.decision-day h3,.replay-panel .chart-head h3{font:650 13px Manrope,sans-serif;color:#dfe7ef;margin:0}
+.replay-side h3{margin:18px 0 4px}
+.standings-head{display:flex;justify-content:space-between;color:var(--muted);font-size:11px;padding:0 9px 7px}
+.standings{position:relative;list-style:none;margin:0;padding:0}
+.standings li{position:absolute;inset:0 0 auto;transition:transform .35s ease}
+.standings button{display:flex;align-items:center;gap:9px;width:100%;height:38px;border:0;border-radius:5px;background:transparent;color:#c9d4df;font-size:12px;text-align:left;padding:0 9px}
+.standings button:hover{background:#131c26}.standings button.is-focused{background:#17252d}
+.standings .place{width:13px;color:#77879a;font:500 11px var(--mono)}
+.runner-name{flex:1;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.standings b{font:500 12px var(--mono);font-variant-numeric:tabular-nums}
+.swatch{display:inline-block;flex:none;width:14px;height:0;border-top:3px solid currentColor;border-radius:2px}
+.swatch.is-dashed{border:0;height:2px;background:repeating-linear-gradient(90deg,currentColor 0 4px,transparent 4px 6px)}
+.trade-feed{list-style:none;margin:0;padding:0}
+.trade-feed li{display:flex;gap:10px;padding:8px 0;border-bottom:1px solid #1e2935;color:#9aa7b6;font-size:12px;line-height:1.4}
+.trade-feed li:last-child{border:0}
+.trade-feed b{flex:none;width:44px;font-size:11px;font-weight:600;padding-top:1px}
+.trade-feed strong{color:#dfe7ef;font-weight:600}
+.trade-feed small{display:block;color:#77879a;font-size:11px}
+.trade-mark{stroke:var(--panel);stroke-width:1}.trade-mark.is-buy{fill:#4bd7ab}.trade-mark.is-sell{fill:#f47683}
+
+.winner-panel{display:grid;grid-template-columns:minmax(230px,.8fr) 2fr;gap:36px;padding:22px 20px;border-color:#28564d}
+.winner-panel h2{font-size:27px;letter-spacing:-.6px;margin:5px 0 8px}
+.winner-total{color:var(--muted);font-size:12px}.winner-total strong{font:650 20px Manrope,sans-serif;color:var(--white)}
+.verdict{font-size:12px;color:#d9ba78;margin:9px 0 0;line-height:1.5}
+.why-list{margin:10px 0 0;padding-left:17px;color:#b3bfcb;font-size:13px;line-height:1.75}
+
+.contestant-link{display:inline-flex;align-items:center;gap:9px;border:0;background:none;color:#dae3ec;font-size:12px;font-weight:600;padding:5px 0}
+.contestant-link:not(:disabled):hover{color:var(--teal)}.contestant-link:disabled{opacity:1;cursor:default;font-weight:400;color:#a3b0be}
+.score-bar{display:flex;align-items:center;gap:10px}
+.score-bar b{width:31px;text-align:right;font:500 12px var(--mono);color:var(--white)}
+.score-bar>span{display:flex;gap:1px;width:120px;height:8px;background:#1a2430;border-radius:3px;overflow:hidden}
+.part-return{background:#338ced}.part-sharpe{background:#e76624}.part-drawdown{background:#00a888}
+.score-key{display:grid;grid-template-columns:repeat(3,1fr);gap:18px;margin:16px 0 0}
+.score-key dt{color:#c9d4df;font-size:12px}.score-key dt i{display:inline-block;width:9px;height:9px;border-radius:2px;margin-right:7px}
+.score-key dd{margin:4px 0 0;color:#77879a;font-size:11px;line-height:1.5}
+.assumption-line.arena-note,.content .panel>.assumption-line{font-size:11px;line-height:1.5}
+.contestant-detail h3{margin:20px 0 8px}.quant-table .small-muted{font-size:12px}
+.quant-table .reason-cell{white-space:normal;min-width:190px;line-height:1.4}
+
+.battle-history{margin-top:13px}.battle-history h2,.season-setup h2,.season-head h2,.contestant-detail h2{margin:0}
+.battle-history ul{list-style:none;margin:10px 0 0;padding:0}
+.battle-history button{display:grid;grid-template-columns:1.2fr .6fr 2fr;gap:12px;width:100%;border:0;border-radius:4px;background:none;color:#9aa7b6;text-align:left;font-size:12px;padding:9px}
+.battle-history b{color:#dae3ec;font-weight:600}.battle-history button:hover{background:#131c26}.battle-history button[aria-current=true]{background:#17252d}
+
+.season-setup{padding:22px 20px}
+.season-setup>p{color:#9aa7b6;font-size:13px;line-height:1.6;max-width:660px;margin:8px 0 18px}
+.plan-label{display:inline-block;color:#8796a7;font-size:11px;margin:2px 8px 0 0}
+.provider-list{display:grid;grid-template-columns:repeat(auto-fit,minmax(270px,1fr));gap:11px;margin-bottom:18px}
+.provider-list label{display:flex;align-items:flex-start;gap:10px;border:1px solid var(--border);border-radius:6px;padding:14px;cursor:pointer}
+.provider-list label.is-off{cursor:default}.provider-list .swatch{margin-top:7px}
+.provider-list b{display:block;color:#dfe7ef;font-size:13px}.provider-list small{display:block;color:#8796a7;font-size:11px;line-height:1.5;margin-top:7px}
+.season-setup code,.decision-grid code{font:11px var(--mono);color:#8fa0b1}
+.season-head{display:flex;justify-content:space-between;align-items:center;gap:14px;flex-wrap:wrap}.season-head p{margin:5px 0 0}
+.season-message{flex-basis:100%;color:#a9d9cb;font-size:12px;line-height:1.5}.season-message.is-failed{color:#eda1a6}
+.decision-day{border-top:1px solid var(--border);margin-top:16px;padding-top:16px}
+.decision-grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(250px,1fr));gap:26px;margin-top:12px}
+.decision-grid header{display:flex;align-items:center;gap:8px;color:#dfe7ef;font-size:12px}
+.decision-grid p{color:#b3bfcb;font-size:12px;line-height:1.55;margin:9px 0 5px}.decision-grid .decision-error{color:#eda1a6}
+.decision-grid .failures{margin:6px 0}
+
+@media (prefers-reduced-motion:reduce){.standings li{transition:none}}
+@media (max-width:1150px){.replay-layout{grid-template-columns:minmax(0,1fr)}}
+@media (max-width:850px){.winner-panel,.provider-list,.score-key{grid-template-columns:minmax(0,1fr)}.winner-panel{gap:20px}.battle-fields .button-primary{margin-left:0}}
+@media (max-width:560px){.battle-history button{grid-template-columns:1fr 1fr}.battle-history button span:last-child{grid-column:1/-1}.replay-panel{padding:13px}.replay-controls{flex-wrap:wrap}.replay-controls input{order:3;flex-basis:100%}}
